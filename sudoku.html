@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="no">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sudoku – Modal med notater</title>
+    <style>
+      :root {
+        --bg: #0b0e15;
+        --panel: #151a26;
+        --panel-emboss: #0e131d;
+        --ink: #e8efff;
+        --ink-dim: #a8b1c7;
+        --accent: #6aa6ff;
+        --accent-2: #54e3a1;
+        --danger: #ff6b6b;
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+        overflow: hidden; /* ikke side-scroll */
+      }
+
+      /* Overlay fyller vinduet og gir ikke horisontal scroll */
+      .overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: clamp(8px, 3vw, 24px);
+        background: rgba(4, 7, 12, 0.55);
+        backdrop-filter: blur(6px);
+        height: 100dvh; /* iOS 100vh-fix */
+        overflow: hidden;
+      }
+
+      /* Modal */
+      .modal {
+        width: min(920px, 96vw);
+        max-height: 92dvh;
+        overflow-x: hidden;
+        overflow-y: hidden; /* vi styrer høyden via JS for no-scroll */
+        border-radius: 20px;
+        background: linear-gradient(180deg, #121826, #0f1522);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45),
+          inset 0 1px 0 rgba(255, 255, 255, 0.04),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+        display: grid;
+        grid-template-rows: auto auto auto 1fr;
+        gap: 12px;
+        padding: 18px;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .title {
+        font-weight: 700;
+        letter-spacing: 0.3px;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .pill {
+        background: linear-gradient(180deg, #182034, #12192a);
+        border-radius: 12px;
+        padding: 6px 10px;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .btn,
+      .seg button {
+        border: 0;
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-weight: 700;
+        color: var(--ink);
+        background: linear-gradient(180deg, #20283d, #182035);
+        box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+        cursor: pointer;
+      }
+      .btn:hover {
+        filter: brightness(1.05);
+      }
+      .btn:active {
+        transform: translateY(1px);
+      }
+      .seg {
+        display: flex;
+        gap: 8px;
+      }
+      .seg button.active {
+        background: linear-gradient(180deg, #2856a0, #1f3e75);
+        box-shadow: 0 0 0 1px #2e6cff inset;
+      }
+
+      /* Numpad – alltid 100% bredde, knapper kan krympe */
+      .numpad {
+        width: 100%;
+        display: grid;
+        grid-template-columns: repeat(9, 1fr);
+        gap: 6px; /* litt mindre gap så 9 får god plass */
+        padding-inline: 0; /* ingen ekstra innrykk som kan klype */
+      }
+      .numpad button {
+        min-width: 0; /* tillat krymping i grid */
+        aspect-ratio: 1/1;
+        font-size: clamp(16px, 2.4vw, 22px);
+        border-radius: 14px;
+      }
+
+      /* Toggle-rad – fjernet (P)/Shift-tekst */
+      .note-toggle {
+        grid-column: 1/-1;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 12px;
+        align-items: center;
+        justify-content: space-between;
+        padding: 8px;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #151d30, #11192a);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+        font-size: 14px;
+        color: var(--ink-dim);
+      }
+      .note-toggle .left {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 1 1 260px;
+        min-width: 220px;
+      }
+      .note-toggle .right {
+        display: flex;
+        gap: 8px;
+        flex: 0 0 auto;
+      }
+
+      .switch {
+        position: relative;
+        width: 46px;
+        height: 26px;
+        background: #0e1320;
+        border-radius: 999px;
+        cursor: pointer;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.6);
+      }
+      .switch input {
+        display: none;
+      }
+      .knob {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: linear-gradient(180deg, #eaf1ff, #cfd9f4);
+        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+        transition: transform 0.18s;
+      }
+      .switch input:checked + .knob {
+        transform: translateX(20px);
+      }
+
+      .board-wrap {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 12px;
+        align-items: start;
+      }
+      @media (max-width: 880px) {
+        .board-wrap {
+          grid-template-columns: 1fr;
+        }
+        .side {
+          display: none;
+        } /* ← hele tekstsiden skjules på mobil */
+      }
+
+      .board {
+        --cell: 54px; /* startverdi – JS oppdaterer denne */
+        display: grid;
+        grid-template-columns: repeat(9, var(--cell));
+        grid-auto-rows: var(--cell);
+        background: var(--panel);
+        border-radius: 14px;
+        padding: 6px;
+        box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.05),
+          inset 0 -2px 5px rgba(0, 0, 0, 0.6);
+        overflow: hidden;
+        touch-action: manipulation;
+      }
+      .cell {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid rgba(255, 255, 255, 0.04);
+        font-weight: 800;
+        font-size: clamp(18px, 3.6vw, 28px);
+        color: var(--ink);
+        user-select: none;
+        -webkit-user-select: none;
+        background: linear-gradient(180deg, #121828, #0f1626);
+      }
+      .cell[data-r="0"],
+      .cell[data-r="3"],
+      .cell[data-r="6"] {
+        border-top: 2px solid rgba(255, 255, 255, 0.08);
+      }
+      .cell[data-c="0"],
+      .cell[data-c="3"],
+      .cell[data-c="6"] {
+        border-left: 2px solid rgba(255, 255, 255, 0.08);
+      }
+      .cell[data-r="8"] {
+        border-bottom: 2px solid rgba(255, 255, 255, 0.08);
+      }
+      .cell[data-c="8"] {
+        border-right: 2px solid rgba(255, 255, 255, 0.08);
+      }
+      .cell.given {
+        color: #cfe0ff;
+        background: linear-gradient(180deg, #11182a, #0e1524);
+      }
+      .cell.selected {
+        outline: 2px solid #2e6cff;
+        z-index: 2;
+      }
+      .cell.peer {
+        background: linear-gradient(180deg, #12192c, #101827);
+      }
+      .cell.conflict {
+        color: var(--danger);
+      }
+      .cell .notes {
+        position: absolute;
+        inset: 4px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        grid-auto-rows: 1fr;
+        gap: 2px;
+        font-size: clamp(8px, 1.8vw, 12px);
+        line-height: 1;
+        color: var(--ink-dim);
+        font-weight: 700;
+        opacity: 0.95;
+      }
+      .cell .notes div {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .cell .value {
+        position: relative;
+        z-index: 2;
+      }
+
+      .side {
+        display: grid;
+        gap: 10px;
+        grid-template-rows: auto auto 1fr;
+        min-width: min(280px, 30vw);
+      }
+      .panel {
+        padding: 10px;
+        border-radius: 14px;
+        background: linear-gradient(180deg, #131b2c, #101829);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05),
+          inset 0 -1px 0 rgba(0, 0, 0, 0.5);
+        color: var(--ink-dim);
+        font-size: 14px;
+      }
+      .foot {
+        padding-left: 10px;
+        display: flex;
+        justify-content: flex-start;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="overlay">
+      <div class="modal" id="modal">
+        <div class="header" id="hdr">
+          <div class="title">🧩 Sudoku</div>
+          <div class="pill">
+            <div class="seg" id="levelSeg">
+              <button data-lvl="easy" class="active">Lett</button>
+              <button data-lvl="medium">Middels</button>
+              <button data-lvl="hard">Vanskelig</button>
+            </div>
+          </div>
+          <div class="spacer"></div>
+          <button class="btn" id="newBtn">Nytt brett</button>
+        </div>
+
+        <div class="numpad" id="numpad"></div>
+
+        <div class="note-toggle" id="toggleRow">
+          <div class="left">
+            <label class="switch">
+              <input type="checkbox" id="pencilToggle" />
+              <span class="knob"></span>
+            </label>
+            <span><strong>Små-tall</strong></span>
+            <!-- (P)/Shift-hint fjernet -->
+          </div>
+          <div class="right">
+            <button
+              class="btn"
+              id="eraseBtn"
+              title="Tøm celle (Backspace/Delete)"
+            >
+              Slett
+            </button>
+            <button class="btn" id="undoBtn" title="Angre (Ctrl/Cmd+Z)">
+              Angre
+            </button>
+            <button class="btn" id="redoBtn" title="Gjør om (Ctrl/Cmd+Y)">
+              Gjør om
+            </button>
+          </div>
+        </div>
+
+        <div class="board-wrap" id="wrap">
+          <div id="board" class="board"></div>
+
+          <!-- Denne siden vises bare på desktop pga @media -->
+          <div class="side" id="side">
+            <div class="panel" id="hintPanel">
+              <!-- Du kan putte valgfri desktop-tekst her. Skjules på mobil. -->
+              <b>Tips</b>: Bruk tallene 1–9 eller numpad-knappene. Slå på
+              <b>Små-tall</b> for notater.
+            </div>
+            <div class="panel"><b>Tid</b>: <span id="timer">00:00</span></div>
+            <div class="foot">
+              <div id="status">Klar</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      (() => {
+        /* ===== State & helpers ===== */
+        const N = 81,
+          row = (i) => (i / 9) | 0,
+          col = (i) => i % 9,
+          box = (i) => ((row(i) / 3) | 0) * 3 + ((col(i) / 3) | 0),
+          bit = (d) => 1 << (d - 1);
+        let values = new Array(N).fill(0),
+          given = new Array(N).fill(false),
+          notes = new Array(N).fill(0);
+        let selected = 40,
+          pencilMode = false,
+          timerSec = 0,
+          timerId = null;
+        const undoStack = [],
+          redoStack = [];
+        const DIFFS = {
+          easy: { minClues: 36, maxClues: 45 },
+          medium: { minClues: 28, maxClues: 35 },
+          hard: { minClues: 22, maxClues: 27 },
+        };
+        let currentDiff = "easy";
+        const shuffled = (a) => {
+          a = a.slice();
+          for (let i = a.length - 1; i > 0; i--) {
+            const j = (Math.random() * (i + 1)) | 0;
+            [a[i], a[j]] = [a[j], a[i]];
+          }
+          return a;
+        };
+
+        const modal = document.getElementById("modal");
+        const header = document.getElementById("hdr");
+        const numpadEl = document.getElementById("numpad");
+        const toggleRow = document.getElementById("toggleRow");
+        const wrap = document.getElementById("wrap");
+        const side = document.getElementById("side");
+        const board = document.getElementById("board");
+        const statusEl = document.getElementById("status");
+        const timerEl = document.getElementById("timer");
+        const pencilToggle = document.getElementById("pencilToggle");
+
+        /* Build cells */
+        for (let i = 0; i < N; i++) {
+          const d = document.createElement("div");
+          d.className = "cell";
+          d.dataset.i = i;
+          d.dataset.r = row(i);
+          d.dataset.c = col(i);
+          d.addEventListener("pointerdown", () => {
+            selected = i;
+            render();
+          });
+          d.addEventListener("contextmenu", (e) => {
+            e.preventDefault();
+            togglePencil();
+          });
+          board.appendChild(d);
+        }
+
+        /* Numpad 1→9 (venstre til høyre) */
+        for (let d = 1; d <= 9; d++) {
+          const b = document.createElement("button");
+          b.textContent = d;
+          b.addEventListener("click", () => pressDigit(d));
+          numpadEl.appendChild(b);
+        }
+
+        document.getElementById("eraseBtn").onclick = () => pressDigit(0);
+        document.getElementById("undoBtn").onclick = undo;
+        document.getElementById("redoBtn").onclick = redo;
+        document.getElementById("newBtn").onclick = () => newGame(currentDiff);
+
+        document.getElementById("levelSeg").addEventListener("click", (e) => {
+          if (e.target.tagName !== "BUTTON") return;
+          [...e.currentTarget.children].forEach((b) =>
+            b.classList.remove("active")
+          );
+          e.target.classList.add("active");
+          currentDiff = e.target.dataset.lvl;
+          newGame(currentDiff);
+        });
+
+        pencilToggle.onchange = () => {
+          pencilMode = pencilToggle.checked;
+        };
+
+        document.addEventListener("keydown", (e) => {
+          const k = e.key;
+          if (k >= "1" && k <= "9") pressDigit(+k, e);
+          else if (k === "0" || k === "Backspace" || k === "Delete")
+            pressDigit(0, e);
+          else if (k === "p" || k === "P") togglePencil();
+          else if ((e.ctrlKey || e.metaKey) && (k === "z" || k === "Z")) {
+            e.preventDefault();
+            undo();
+          } else if ((e.ctrlKey || e.metaKey) && (k === "y" || k === "Y")) {
+            e.preventDefault();
+            redo();
+          } else if (["ArrowUp", "w", "W"].includes(k)) moveSel(-9);
+          else if (["ArrowDown", "s", "S"].includes(k)) moveSel(9);
+          else if (["ArrowLeft", "a", "A"].includes(k)) moveSel(-1);
+          else if (["ArrowRight", "d", "D"].includes(k)) moveSel(1);
+        });
+
+        function togglePencil() {
+          pencilMode = !pencilMode;
+          pencilToggle.checked = pencilMode;
+        }
+        function moveSel(delta) {
+          const r = row(selected),
+            c = col(selected);
+          let nr = r,
+            nc = c;
+          if (delta === -9 && r > 0) nr--;
+          if (delta === 9 && r < 8) nr++;
+          if (delta === -1 && c > 0) nc--;
+          if (delta === 1 && c < 8) nc++;
+          selected = nr * 9 + nc;
+          render();
+        }
+
+        /* Candidates / generator */
+        function candMaskAt(i, vals = values) {
+          if (vals[i] !== 0) return 0;
+          let used = 0;
+          const r = row(i),
+            c = col(i),
+            b = box(i);
+          for (let k = 0; k < N; k++) {
+            if (vals[k] === 0) continue;
+            if (row(k) == r || col(k) == c || box(k) == b) used |= bit(vals[k]);
+          }
+          return ((1 << 9) - 1) & ~used;
+        }
+        function popcnt(m) {
+          let c = 0;
+          while (m) {
+            m &= m - 1;
+            c++;
+          }
+          return c;
+        }
+        function shuffleMask(m) {
+          const a = [];
+          for (let d = 1; d <= 9; d++) if (m & bit(d)) a.push(d);
+          return shuffled(a);
+        }
+        function generateSolved() {
+          const vals = new Array(N).fill(0);
+          function step() {
+            let best = -1,
+              bm = 0,
+              bc = 10;
+            for (let i = 0; i < N; i++) {
+              if (vals[i]) continue;
+              const m = candMaskAt(i, vals),
+                c = popcnt(m);
+              if (c === 0) return false;
+              if (c < bc) {
+                best = i;
+                bm = m;
+                bc = c;
+                if (c === 1) break;
+              }
+            }
+            if (best === -1) return true;
+            for (const d of shuffleMask(bm)) {
+              vals[best] = d;
+              if (step()) return vals;
+              vals[best] = 0;
+            }
+            return false;
+          }
+          step();
+          return vals;
+        }
+        function countSolutions(vals) {
+          let count = 0;
+          function dfs() {
+            let best = -1,
+              bm = 0,
+              bc = 10;
+            for (let i = 0; i < N; i++) {
+              if (vals[i]) continue;
+              const m = candMaskAt(i, vals),
+                c = popcnt(m);
+              if (c === 0) return false;
+              if (c < bc) {
+                best = i;
+                bm = m;
+                bc = c;
+                if (c === 1) break;
+              }
+            }
+            if (best === -1) {
+              count++;
+              return count < 2;
+            }
+            for (const d of shuffleMask(bm)) {
+              vals[best] = d;
+              if (!dfs()) {
+                vals[best] = 0;
+                return false;
+              }
+              vals[best] = 0;
+              if (count >= 2) return false;
+            }
+            return true;
+          }
+          dfs();
+          return count;
+        }
+        function makePuzzle(diff) {
+          const solved = generateSolved(),
+            puzzle = solved.slice();
+          const { minClues, maxClues } = DIFFS[diff];
+          let clues = N;
+          const spots = shuffled([...Array(N).keys()]);
+          for (const i of spots) {
+            const keep = puzzle[i];
+            if (!keep) continue;
+            puzzle[i] = 0;
+            if (countSolutions(puzzle.slice()) !== 1) puzzle[i] = keep;
+            else clues--;
+            if (clues <= maxClues) break;
+          }
+          const spots2 = shuffled([...Array(N).keys()]);
+          for (const i of spots2) {
+            if (!puzzle[i] || clues <= minClues) continue;
+            const keep = puzzle[i];
+            puzzle[i] = 0;
+            if (countSolutions(puzzle.slice()) !== 1) puzzle[i] = keep;
+            else clues--;
+          }
+          return { puzzle, solved };
+        }
+
+        /* Interactions */
+        function pressDigit(d, e) {
+          const quick = e && (e.shiftKey || e.altKey),
+            useNotes = pencilMode || quick;
+          if (useNotes) {
+            if (given[selected]) return;
+            const before = notes[selected];
+            const mask = d === 0 ? 0 : notes[selected] ^ bit(d);
+            applyDiff([
+              {
+                i: selected,
+                valFrom: values[selected],
+                valTo: values[selected],
+                notesFrom: before,
+                notesTo: mask,
+              },
+            ]);
+            return;
+          }
+          if (given[selected]) return;
+          const bv = values[selected],
+            bn = notes[selected];
+          if (d === 0) {
+            if (bv === 0) return;
+            applyDiff([
+              { i: selected, valFrom: bv, valTo: 0, notesFrom: bn, notesTo: 0 },
+            ]);
+            return;
+          }
+          applyDiff([
+            { i: selected, valFrom: bv, valTo: d, notesFrom: bn, notesTo: 0 },
+          ]);
+          stripNoteFromPeers(selected, d);
+        }
+        function applyDiff(chgs) {
+          undoStack.push(chgs);
+          redoStack.length = 0;
+          for (const ch of chgs) {
+            values[ch.i] = ch.valTo;
+            notes[ch.i] = ch.notesTo;
+          }
+          render();
+          checkWin();
+        }
+        function undo() {
+          const diff = undoStack.pop();
+          if (!diff) return;
+          redoStack.push(diff);
+          for (const ch of diff) {
+            values[ch.i] = ch.valFrom;
+            notes[ch.i] = ch.notesFrom;
+          }
+          render();
+        }
+        function redo() {
+          const diff = redoStack.pop();
+          if (!diff) return;
+          undoStack.push(diff);
+          for (const ch of diff) {
+            values[ch.i] = ch.valTo;
+            notes[ch.i] = ch.notesTo;
+          }
+          render();
+        }
+        function stripNoteFromPeers(i, d) {
+          const r = row(i),
+            c = col(i),
+            b = box(i),
+            diffs = [];
+          for (let k = 0; k < N; k++) {
+            if (k === i) continue;
+            if (row(k) == r || col(k) == c || box(k) == b) {
+              if (notes[k] & bit(d))
+                diffs.push({
+                  i: k,
+                  valFrom: values[k],
+                  valTo: values[k],
+                  notesFrom: notes[k],
+                  notesTo: notes[k] & ~bit(d),
+                });
+            }
+          }
+          if (diffs.length) applyDiff(diffs);
+        }
+        function hasConflict(i) {
+          const v = values[i];
+          if (!v) return false;
+          const r = row(i),
+            c = col(i),
+            b = box(i);
+          for (let k = 0; k < N; k++) {
+            if (k === i) continue;
+            if (values[k] === v && (row(k) == r || col(k) == c || box(k) == b))
+              return true;
+          }
+          return false;
+        }
+
+        function render() {
+          const cells = board.children;
+          for (let i = 0; i < N; i++) {
+            const el = cells[i];
+            el.className = "cell";
+            el.dataset.r = row(i);
+            el.dataset.c = col(i);
+            if (given[i]) el.classList.add("given");
+            if (i === selected) el.classList.add("selected");
+            else if (
+              row(i) == row(selected) ||
+              col(i) == col(selected) ||
+              box(i) == box(selected)
+            )
+              el.classList.add("peer");
+            el.classList.toggle("conflict", hasConflict(i));
+            el.innerHTML = "";
+            const v = values[i];
+            if (v) {
+              const sp = document.createElement("div");
+              sp.className = "value";
+              sp.textContent = v;
+              el.appendChild(sp);
+            } else if (notes[i]) {
+              const m = notes[i],
+                nt = document.createElement("div");
+              nt.className = "notes";
+              for (let d = 1; d <= 9; d++) {
+                const sm = document.createElement("div");
+                sm.textContent = m & bit(d) ? d : "";
+                nt.appendChild(sm);
+              }
+              el.appendChild(nt);
+            }
+          }
+          statusEl.textContent = pencilMode ? "Små-tall aktiv" : "Tallmodus";
+        }
+        function checkWin() {
+          for (let i = 0; i < N; i++) {
+            if (values[i] === 0 || hasConflict(i)) return;
+          }
+          statusEl.textContent = "✅ Ferdig!";
+          clearInterval(timerId);
+        }
+
+        function newGame(diff = "easy") {
+          clearInterval(timerId);
+          timerSec = 0;
+          if (timerEl) timerEl.textContent = "00:00";
+          timerId = setInterval(() => {
+            timerSec++;
+            if (timerEl) {
+              const m = ((timerSec / 60) | 0).toString().padStart(2, "0");
+              const s = (timerSec % 60).toString().padStart(2, "0");
+              timerEl.textContent = `${m}:${s}`;
+            }
+          }, 1000);
+          const { puzzle } = makePuzzle(diff);
+          values = puzzle.slice();
+          given = values.map((v) => v !== 0);
+          notes = new Array(N).fill(0);
+          selected = 40;
+          undoStack.length = 0;
+          redoStack.length = 0;
+          render();
+          statusEl.textContent = `Nytt brett (${diff})`;
+          sizeBoard(); /* ← viktig */
+        }
+
+        /* ===== Responsive: skaler brettet så hele modalen passer i viewport ===== */
+        function sizeBoard() {
+          const wrapStyles = getComputedStyle(wrap);
+          const gap = parseFloat(wrapStyles.columnGap || "12");
+          const twoCols = window.matchMedia("(min-width: 881px)").matches;
+          let availW;
+          if (twoCols) {
+            availW = wrap.clientWidth - (side.offsetWidth || 0) - gap - 12; // -board padding
+          } else {
+            availW = wrap.clientWidth - 12;
+          }
+
+          const modalH = modal.clientHeight;
+          const gaps = 12 * 3; // mellom rader
+          const top =
+            header.offsetHeight +
+            numpadEl.offsetHeight +
+            toggleRow.offsetHeight +
+            gaps +
+            18 +
+            18;
+          let availH = modalH - top;
+          if (twoCols) availH -= 4;
+
+          const cellByW = Math.floor(availW / 9);
+          const cellByH = Math.floor(availH / 9);
+          const cell = Math.max(30, Math.min(64, cellByW, cellByH));
+          board.style.setProperty("--cell", cell + "px");
+
+          const contentFits = cell * 9 + 6 * 2 <= availH + 1;
+          modal.style.overflowY = contentFits ? "hidden" : "auto";
+        }
+
+        window.addEventListener("resize", sizeBoard, { passive: true });
+        window.addEventListener("orientationchange", sizeBoard, {
+          passive: true,
+        });
+        setTimeout(sizeBoard, 0);
+
+        /* Start */
+        newGame(currentDiff);
+      })();
+    </script>
+  </body>
+</html>
